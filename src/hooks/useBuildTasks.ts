@@ -11,6 +11,7 @@ import { loadBuildPollInterval, loadAutoBuildOnFail } from '../storage';
 import { BUILD_BUSY_DETAIL } from '../config/buildConfig';
 
 export type BuildTaskPhase =
+  | 'queued' // 已入队，等待触发时机（多个任务间隔 1s 依次提交）
   | 'building' // 正在请求构建
   | 'waiting' // 命中「上一任务未完成」，等待下次重试
   | 'done' // 构建已触发成功
@@ -25,7 +26,7 @@ export interface BuildTask {
   phase: BuildTaskPhase;
   /** 已重试次数 */
   retry: number;
-  /** waiting 状态下距下次重试的秒数（用于展示），非 waiting 为 null */
+  /** waiting 状态下距下次重试的秒数（用于展示）；其余阶段（含 queued/building）为 null */
   nextInSec: number | null;
   /** 最近一次接口返回的 detail */
   detail?: string;
@@ -55,7 +56,48 @@ export interface BuildResult {
   recordUrl?: string;
 }
 
+/** 任务是否处于进行中（排队中 / 构建中 / 等待重试）——计数、小灯、取消按钮共用 */
+export function isTaskActive(task: BuildTask): boolean {
+  return task.phase === 'queued' || task.phase === 'building' || task.phase === 'waiting';
+}
+
 const MAX_RETRY = 30; // 连续重试上限，仅作兜底，不限制间隔本身
+
+// --- 构建触发队列（多任务串行提交：相邻两次提交间隔 1~2s 随机，避免同时打到运维平台） ---
+/** 相邻两次构建提交的间隔范围（毫秒，每次排队在区间内随机取值） */
+const TRIGGER_INTERVAL_MIN_MS = 1000;
+const TRIGGER_INTERVAL_MAX_MS = 2000;
+/** 最近一次构建提交时刻（在真正发起请求前记录，非响应后） */
+let lastTriggerAt = 0;
+/** 触发排队链尾：保证多个任务按 startBuildTask 调用顺序（FIFO）依次获得触发时机 */
+let triggerChain: Promise<void> = Promise.resolve();
+
+/**
+ * 排队获取一次构建触发时机：与上一次提交保持 TRIGGER_INTERVAL_MIN_MS ~ TRIGGER_INTERVAL_MAX_MS
+ * 的随机间隔（每次排队重新取值）。
+ * - 只约束「提交间隔」，不等待前一个请求的响应（并发冲突由 busy 重试兜底）；
+ * - 排队期间任务被取消 → 放弃本次触发（不提交、不推进 lastTriggerAt，后续任务不受影响）。
+ * @param isCancelled 取消判定回调（排队中可能被用户取消）
+ * @returns true = 可发起构建请求；false = 已取消，放弃触发
+ */
+function acquireTriggerSlot(isCancelled: () => boolean): Promise<boolean> {
+  const slot = triggerChain.then(async () => {
+    if (isCancelled()) return false;
+    // 本次排队的目标间隔：区间内随机（避免固定节奏；实际等待按距上次提交的时刻补齐）
+    const targetInterval =
+      TRIGGER_INTERVAL_MIN_MS + Math.random() * (TRIGGER_INTERVAL_MAX_MS - TRIGGER_INTERVAL_MIN_MS);
+    const waitMs = targetInterval - (Date.now() - lastTriggerAt);
+    if (waitMs > 0) {
+      await new Promise<void>((resolve) => setTimeout(resolve, waitMs));
+    }
+    if (isCancelled()) return false;
+    lastTriggerAt = Date.now();
+    return true;
+  });
+  // 链尾只保留「排队完成」信号（吞掉布尔值），保证链条不中断
+  triggerChain = slot.then(() => undefined);
+  return slot;
+}
 
 // --- module-level store（跨组件共享，不依赖 React 渲染/页面可见性） ---
 const taskMap = new Map<string, BuildTask>();
@@ -188,7 +230,7 @@ export function startBuildTask(
     reqName,
     app,
     env,
-    phase: 'building',
+    phase: 'queued', // 创建即入队（run() 随即排队获取触发时机）
     retry: 0,
     nextInSec: null,
     reqIds,
@@ -207,6 +249,24 @@ export function startBuildTask(
     // eslint-disable-next-line no-constant-condition
     while (true) {
       if (cancelled) {
+        return finish('cancelled', { detail: '已取消' }, { ok: false, detail: '已取消' });
+      }
+      // 入队等待触发时机：多个任务间隔 1s 依次提交（单任务/重试通常立即通过，无感知延迟）
+      patchTask(id, { phase: 'queued', nextInSec: null });
+      const gotSlot = await new Promise<boolean>((resolve) => {
+        // 排队期间可取消（取消 → 标记 cancelled + 立即返回；acquireTriggerSlot 轮到时也会放弃，不占触发时间戳）
+        controls.set(id, {
+          cancel: () => {
+            cancelled = true;
+            resolve(false);
+          },
+        });
+        void acquireTriggerSlot(() => cancelled).then((ok) => {
+          controls.delete(id);
+          resolve(ok);
+        });
+      });
+      if (!gotSlot) {
         return finish('cancelled', { detail: '已取消' }, { ok: false, detail: '已取消' });
       }
       patchTask(id, { phase: 'building', nextInSec: null });
@@ -304,9 +364,7 @@ export function useBuildTasks(): {
     };
   }, []);
 
-  const activeCount = tasks.filter(
-    (t) => t.phase === 'building' || t.phase === 'waiting',
-  ).length;
+  const activeCount = tasks.filter(isTaskActive).length;
 
   return {
     tasks,

@@ -6,10 +6,11 @@
  */
 import { Badge, Button, Card, Empty, Space, Tag, Typography } from 'antd';
 import { ContainerOutlined } from '@ant-design/icons';
-import { useBuildTasks, type BuildTask, type BuildTaskPhase } from '../hooks/useBuildTasks';
+import { isTaskActive, useBuildTasks, type BuildTask, type BuildTaskPhase } from '../hooks/useBuildTasks';
 import ArtifactList from './ArtifactList';
 
 const TASK_PHASE_TEXT: Record<BuildTaskPhase, { text: string; color: string }> = {
+  queued: { text: '排队中', color: 'blue' },
   building: { text: '构建中', color: 'processing' },
   waiting: { text: '等待重试', color: 'warning' },
   done: { text: '已完成', color: 'success' },
@@ -28,7 +29,7 @@ function BuildTaskItem({
   onRemove: () => void;
 }) {
   const phase = TASK_PHASE_TEXT[task.phase];
-  const active = task.phase === 'building' || task.phase === 'waiting';
+  const active = isTaskActive(task);
   return (
     <Card size="small" style={{ width: '100%' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>

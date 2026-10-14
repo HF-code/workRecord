@@ -17,6 +17,7 @@
 | `build-cross-origin-plan.md` | 跨域构建方案：Vite proxy + mywork-server(Koa2) 转发 `/devops-api`，登录 cookie 落在本地服务域 | ✅已落地 |
 | `plans/dingtalk-build-phase1-dev-plan.md` | 钉钉构建桥 · 阶段一实施清单：账号绑定、`/构建` 命令、制品回推（现走钉钉 Stream 模式） | ✅已落地 |
 | `dingtalk-local-debug.md` | 钉钉构建桥 · 本地调试手册（"外接钉钉"设置、服务启动、常见问题） | 🔧使用手册 |
+| `plans/build-trigger-queue-plan.md` | **构建触发队列**：多任务不再并发提交，按 `startBuildTask` 调用顺序排队、间隔 1s 依次触发；新增 `queued` 排队态（落点 `useBuildTasks.ts`，调用方零改动） | ✅已落地 |
 
 ## 二、架构与未来规划
 
