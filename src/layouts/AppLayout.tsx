@@ -13,8 +13,8 @@ export default function AppLayout() {
   const isSettings = location.pathname.startsWith('/settings');
   const isQuickBuild = location.pathname.startsWith('/quick-build');
   const selectedKey = isSettings ? '/settings' : isQuickBuild ? '/quick-build' : '/';
-  // 需求记录页放开全屏宽度；系统配置 / 快速构建页保留限宽，表单/表格全屏拉伸可读性差
-  const maxWidth = isSettings || isQuickBuild ? 1200 : undefined;
+  // 需求记录 / 系统配置页放开全屏宽度（项目配置表格列多，限宽过挤）；快速构建页保留限宽，表单全屏拉伸可读性差
+  const maxWidth = isQuickBuild ? 1200 : undefined;
 
   return (
     // Content 为唯一滚动容器：内容区整体滚动（需求记录页右栏/批量面板用 sticky 保持可见）

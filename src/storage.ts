@@ -1,5 +1,5 @@
 import type { Requirement } from './types';
-import { DEFAULT_DEVOPS_APPS, type DevopsApp } from './config/devopsApps';
+import { DEFAULT_DEVOPS_APPS, DEVOPS_GROUPS, type DevopsApp } from './config/devopsApps';
 import { DEFAULT_BRANCHES, type BranchConfig } from './config/branches';
 import { normalizePollInterval } from './config/buildConfig';
 
@@ -115,5 +115,105 @@ export function saveAutoBuildOnFail(on: boolean): void {
     localStorage.setItem(AUTO_BUILD_ON_FAIL_KEY, on ? '1' : '0');
   } catch {
     // 静默处理
+  }
+}
+
+/* ---------- 配置整体导出/导入（系统配置页用；不含需求业务数据，需求走首页导入导出） ---------- */
+
+/** 配置导出载荷版本（与需求导出 EXPORT_VERSION=2 区分，防止两个文件互相误导入） */
+export const SETTINGS_BUNDLE_VERSION = 1;
+
+/** 配置整体打包结构：分支配置 / 项目配置 / 同步时间 / 轮询间隔 / 失败自动构建开关 */
+export interface SettingsBundle {
+  version: typeof SETTINGS_BUNDLE_VERSION;
+  exportedAt: string;
+  branches: BranchConfig[];
+  devopsApps: DevopsApp[];
+  devopsSyncedAt: string | null;
+  buildPollInterval: number;
+  autoBuildOnFail: boolean;
+}
+
+/** 汇总当前全部配置为可导出结构 */
+export function loadSettingsBundle(): SettingsBundle {
+  return {
+    version: SETTINGS_BUNDLE_VERSION,
+    exportedAt: new Date().toISOString(),
+    branches: loadBranches(),
+    devopsApps: loadDevopsApps(),
+    devopsSyncedAt: loadDevopsSyncedAt(),
+    buildPollInterval: loadBuildPollInterval(),
+    autoBuildOnFail: loadAutoBuildOnFail(),
+  };
+}
+
+/**
+ * 校验并写入导入的配置包（逐键落 localStorage，调用方负责导入后刷新页面）。
+ * 宽松策略：某字段缺失/非法时该项保持现状不覆盖，其余正常导入；
+ * 仅当载荷完全无法识别（非对象 / version 不符 / 无任何可识别字段）时抛错。
+ * @throws Error 文案可直接展示给用户
+ */
+export function applySettingsBundle(raw: unknown): void {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('文件内容不是有效的配置包');
+  }
+  const bundle = raw as Partial<SettingsBundle>;
+  if (bundle.version !== SETTINGS_BUNDLE_VERSION) {
+    throw new Error('文件不是系统配置导出包（version 不符），请确认未与「需求数据」导出文件混淆');
+  }
+
+  // 已写入标志：任一字段成功识别即视为有效导入
+  let applied = false;
+
+  // 分支配置：数组且至少 1 项合法（value 非空字符串）才覆盖，防止空配置让系统无可用分支
+  if (Array.isArray(bundle.branches)) {
+    const list = bundle.branches.filter(
+      (b): b is BranchConfig =>
+        !!b && typeof b === 'object' && typeof (b as BranchConfig).value === 'string' &&
+        (b as BranchConfig).value.trim() !== '',
+    );
+    if (list.length > 0) {
+      saveBranches(list);
+      applied = true;
+    }
+  }
+
+  // 项目配置：数组，过滤 app 非空的项，group 非法回退 JenkinsFrontweb、alias 缺省空串
+  if (Array.isArray(bundle.devopsApps)) {
+    const list = bundle.devopsApps
+      .filter(
+        (a): a is DevopsApp =>
+          !!a && typeof a === 'object' && typeof (a as DevopsApp).app === 'string' &&
+          (a as DevopsApp).app.trim() !== '',
+      )
+      .map((a) => ({
+        ...a,
+        app: a.app.trim(),
+        alias: typeof a.alias === 'string' ? a.alias : '',
+        group: DEVOPS_GROUPS.includes(a.group) ? a.group : 'JenkinsFrontweb',
+      }));
+    saveDevopsApps(list);
+    applied = true;
+  }
+
+  // 同步时间：仅接受字符串，null/缺失保持现状
+  if (typeof bundle.devopsSyncedAt === 'string' && bundle.devopsSyncedAt) {
+    saveDevopsSyncedAt(bundle.devopsSyncedAt);
+  }
+
+  // 轮询间隔：数字才覆盖（save 内部归一化到合法范围）
+  if (typeof bundle.buildPollInterval === 'number' && Number.isFinite(bundle.buildPollInterval)) {
+    saveBuildPollInterval(bundle.buildPollInterval);
+    applied = true;
+  }
+
+  // 失败自动构建开关：布尔才覆盖
+  if (typeof bundle.autoBuildOnFail === 'boolean') {
+    saveAutoBuildOnFail(bundle.autoBuildOnFail);
+    applied = true;
+  }
+
+  if (!applied) {
+    throw new Error('配置包中无可识别的配置内容');
   }
 }

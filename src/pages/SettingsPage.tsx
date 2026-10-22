@@ -1,10 +1,18 @@
 import { useNavigate, useParams } from 'react-router-dom';
-import { Card, Layout, Menu, Typography } from 'antd';
-import { ApartmentOutlined, AppstoreOutlined, RobotOutlined } from '@ant-design/icons';
+import { App as AntdApp, Button, Card, Layout, Menu, Typography, Upload } from 'antd';
+import {
+  ApartmentOutlined,
+  AppstoreOutlined,
+  DownloadOutlined,
+  ImportOutlined,
+  RobotOutlined,
+} from '@ant-design/icons';
+import dayjs from 'dayjs';
 import BranchConfigPage from './BranchConfigPage';
 import ProjectConfigPage from './ProjectConfigPage';
 import GeneralConfigPage from './GeneralConfigPage';
 import DingTalkPage from './DingTalkPage';
+import { applySettingsBundle, loadSettingsBundle } from '../storage';
 
 const { Sider, Content } = Layout;
 
@@ -23,19 +31,74 @@ function renderSub(sub?: string) {
   return <BranchConfigPage />;
 }
 
+/** 导出全部配置（分支/项目/通用开关，不含需求业务数据）为 JSON 文件下载 */
+function downloadSettingsBundle(): void {
+  const bundle = loadSettingsBundle();
+  const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `work-tracker-settings-${dayjs().format('YYYYMMDD-HHmm')}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 export default function SettingsPage() {
   const navigate = useNavigate();
   const { sub } = useParams();
+  const { message } = AntdApp.useApp();
   const active =
     sub && (sub === 'branches' || sub === 'projects' || sub === 'general' || sub === 'dingtalk')
       ? sub
       : 'branches';
 
+  /** 导出配置：全部配置打包下载 */
+  const handleExport = () => {
+    downloadSettingsBundle();
+    message.success('已导出全部配置');
+  };
+
+  /**
+   * 导入配置：读文件 → 校验写入 localStorage → 刷新页面。
+   * 刷新原因：各配置 hook 分散在各组件内惰性初始化，无跨组件同步机制，reload 最可靠。
+   */
+  const handleImportFile = async (file: File) => {
+    try {
+      const text = await file.text();
+      applySettingsBundle(JSON.parse(text));
+      message.success('配置已导入，页面即将刷新生效');
+      setTimeout(() => window.location.reload(), 800);
+    } catch (e) {
+      message.error((e as Error).message || '导入失败，请确认文件为配置导出包');
+    }
+  };
+
   return (
     <Card>
-      <Typography.Title level={4} style={{ marginTop: 0 }}>
-        系统配置
-      </Typography.Title>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Typography.Title level={4} style={{ marginTop: 0, marginBottom: 16 }}>
+          系统配置
+        </Typography.Title>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <Button icon={<DownloadOutlined />} onClick={handleExport} data-testid="settings-export-button">
+            导出配置
+          </Button>
+          <Upload
+            accept=".json,application/json"
+            showUploadList={false}
+            beforeUpload={(file) => {
+              void handleImportFile(file);
+              return false;
+            }}
+          >
+            <Button icon={<ImportOutlined />} data-testid="settings-import-button">
+              导入配置
+            </Button>
+          </Upload>
+        </div>
+      </div>
       <Layout style={{ background: 'transparent' }}>
         <Sider width={180} theme="light" style={{ background: 'transparent' }}>
           <Menu
