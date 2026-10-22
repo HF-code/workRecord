@@ -184,9 +184,9 @@ export default function RequirementListPage() {
       return;
     }
     const env = buildPlan.getTarget(req, track);
-    const buildOther = buildPlan.getBuildOther(env);
+    // 构建命令按项目取（项目可覆盖某环境的 build_other）
     const results = await Promise.all(
-      items.map((it) => startBuildTask(req.name, it.project, env, buildOther, [req.id])),
+      items.map((it) => startBuildTask(req.name, it.project, env, buildPlan.getBuildOther(it.project, env), [req.id])),
     );
     let okCount = 0;
     const fails: string[] = [];

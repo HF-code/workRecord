@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Requirement, RequirementInput, Track } from '../types';
 import type { DevopsApp } from '../config/devopsApps';
+import { resolveBuildOther } from '../config/devopsApps';
 import type { BranchConfig } from '../config/branches';
 import { DEFAULT_BRANCHES } from '../config/branches';
 import type { BuildEnv } from '../build';
@@ -144,6 +145,8 @@ export function useDevopsApps() {
   /**
    * 同步合并：按 app 去重——远端新应用追加；两端都有保留本地 gitUrl、刷新 alias/group；
    * 本地有而远端无的保留（可能是手动新增）。返回新增数量。
+   * 注意：用户私有字段（gitUrl / aliases / buildOtherOverrides / excludeFromBuild）
+   * 不在同步覆盖范围——展开 local 后仅覆盖 alias/group 两字段，私有配置同步后不丢。
    */
   const mergeSynced = (remote: DevopsApp[]): number => {
     const existing = new Map(apps.map((a) => [a.app, a]));
@@ -186,17 +189,19 @@ export function useBranches() {
 
 /** 构建计划：按轨取构建与 MR 作用的环境（= 该轨当前环境，未开始回退首环境） */
 export function useBuildPlan() {
-  // 取分支配置，用于把环境映射为「构建命令」（build_other）
+  // 取分支配置 + 项目配置，用于把「项目 + 环境」映射为「构建命令」（build_other）
   const { branches } = useBranches();
+  const { apps } = useDevopsApps();
 
   /** 取某需求某轨构建/MR 作用的环境 */
   const getTarget = (req: Requirement, track: Track): BuildEnv => trackBuildEnv(req, track);
 
-  /** 取某环境对应的构建命令（运维平台 build_other 字段）：优先分支配置 buildOther，缺省回退环境本身 */
-  const getBuildOther = (env: BuildEnv): string => {
-    const cfg = branches.find((b) => b.value === env);
-    return (cfg?.buildOther && cfg.buildOther.trim()) || env;
-  };
+  /**
+   * 取某项目某环境对应的构建命令（运维平台 build_other 字段）。
+   * 优先级：项目 buildOtherOverrides[env] → 分支配置 buildOther → 环境标识本身。
+   */
+  const getBuildOther = (project: string, env: BuildEnv): string =>
+    resolveBuildOther(project, env, branches, apps);
 
   return { getTarget, getBuildOther };
 }

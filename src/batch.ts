@@ -20,12 +20,15 @@ import type { DevopsApp } from './config/devopsApps';
 import { buildMergeRequestUrl, type BuildEnv } from './build';
 import { startedTracks, TRACK_LABELS } from './config/track';
 
-/** 构建计划依赖的最小接口（按轨取作用环境 + 构建命令） */
+/** 构建计划依赖的最小接口（按轨取作用环境 + 按项目取构建命令） */
 export interface BuildPlanLike {
   /** 取某需求某轨构建/MR 作用的环境（= 该轨当前环境） */
   getTarget: (req: Requirement, track: Track) => BuildEnv;
-  /** 取构建命令（运维平台 build_other 字段），缺省等于环境本身 */
-  getBuildOther: (env: BuildEnv) => string;
+  /**
+   * 取某项目某环境的构建命令（运维平台 build_other 字段）。
+   * 优先级：项目 buildOtherOverrides[env] → 分支配置 buildOther → 环境标识本身。
+   */
+  getBuildOther: (project: string, env: BuildEnv) => string;
 }
 
 /** 完整构建计划（useBuildPlan 返回值中 UI 需要的部分） */
@@ -199,9 +202,10 @@ export function collectBuildTargets(
   for (const req of reqs) {
     for (const track of startedTracks(req)) {
       const env = buildPlan.getTarget(req, track);
-      const buildOther = buildPlan.getBuildOther(env);
       for (const it of getBuildItems(req, apps, excluded)) {
         itemCount += 1;
+        // 构建命令按项目取（项目可覆盖某环境的 build_other），同 project+buildOther 去重合并
+        const buildOther = buildPlan.getBuildOther(it.project, env);
         const key = `${it.project}::${buildOther}`;
         const existing = map.get(key);
         if (existing) {

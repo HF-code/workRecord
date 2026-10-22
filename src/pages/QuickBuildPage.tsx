@@ -16,6 +16,7 @@ import { startBuildTask } from '../hooks/useBuildTasks';
 import { copyText } from '../utils/clipboard';
 import ArtifactList from '../components/ArtifactList';
 import type { DevopsApp } from '../config/devopsApps';
+import { resolveProjectApp, resolveBuildOther } from '../config/devopsApps';
 import type { BranchConfig } from '../config/branches';
 
 /** localStorage 持久化 key（多波收集跨时段保留） */
@@ -152,19 +153,39 @@ export default function QuickBuildPage() {
     return list.filter((p) => apps.some((a) => a.app === p && a.excludeFromBuild));
   }, [batches, apps, includeExcluded]);
 
-  /** 录入一批：解析输入 → 新批次小框（忠实记录本波内容，与其他批次重复也保留） */
+  /**
+   * 录入一批：解析输入 → 别名翻译为真实 app 名（app/官方别名/私有别名精确命中）→ 新批次小框。
+   * 未识别的保留原文（仍可强行构建），由汇总区警告图标提示。
+   */
   const handleAdd = () => {
     const parsed = parseProjectNames(input);
     if (parsed.length === 0) {
       message.info('未识别到项目名');
       return;
     }
+    // 逐项别名翻译：命中用真实 app 名（按 app 名保序去重），未命中保留原文
+    const translated: string[] = [];
+    const aliasHits: string[] = [];
+    const unknowns: string[] = [];
+    for (const raw of parsed) {
+      const { app, matchedBy } = resolveProjectApp(raw, apps);
+      if (app) {
+        if (!translated.includes(app)) translated.push(app);
+        if (matchedBy !== 'app') aliasHits.push(`${raw}→${app}`);
+      } else {
+        if (!translated.includes(raw)) translated.push(raw);
+        unknowns.push(raw);
+      }
+    }
     setBatches((list) => [
       ...list,
-      { id: `qb-${Date.now()}`, createdAt: new Date().toLocaleTimeString('zh-CN'), projects: parsed, excluded: false },
+      { id: `qb-${Date.now()}`, createdAt: new Date().toLocaleTimeString('zh-CN'), projects: translated, excluded: false },
     ]);
     setInput('');
-    message.success(`已录入本批 ${parsed.length} 项`);
+    const tips: string[] = [`已录入本批 ${translated.length} 项`];
+    if (aliasHits.length > 0) tips.push(`别名识别：${aliasHits.join('、')}`);
+    if (unknowns.length > 0) tips.push(`${unknowns.length} 项未识别（保留原文）`);
+    message.success(tips.join('；'));
   };
 
   /** 手动添加（可多选）：所选项目作为一个批次 */
@@ -205,10 +226,10 @@ export default function QuickBuildPage() {
     message.success('已清空');
   };
 
-  /** 复制汇总清单：逐行 `项目名【目标分支】` */
+  /** 复制汇总清单：逐行 `项目名【实际构建命令】`（含项目级覆盖，照单操作才不会做错特殊项目） */
   const handleCopy = async () => {
     if (summary.length === 0) return;
-    const text = summary.map((p) => `${p}【${env}】`).join('\n');
+    const text = summary.map((p) => `${p}【${buildOtherOf(p, env)}】`).join('\n');
     const ok = await copyText(text);
     if (ok) {
       message.success(`已复制 ${summary.length} 条构建目标`);
@@ -229,8 +250,8 @@ export default function QuickBuildPage() {
     }
     setBuilding(true);
     try {
-      // reqName 用项目名自身，构建任务 Drawer 中可读
-      const results = await Promise.all(summary.map((p) => startBuildTask(p, p, env, buildOtherOf(env))));
+      // reqName 用项目名自身，构建任务 Drawer 中可读；build_other 按项目取（含项目级覆盖）
+      const results = await Promise.all(summary.map((p) => startBuildTask(p, p, env, buildOtherOf(p, env))));
       let okCount = 0;
       const fails: string[] = [];
       let authFailed = false;
@@ -265,11 +286,12 @@ export default function QuickBuildPage() {
   /** 未知项目检测：不在运维平台应用名单（名单可能过期，仅警示不阻断） */
   const isUnknown = (project: string) => !apps.some((a) => a.app === project);
 
-  /** 取某目标分支对应的构建命令（build_other）：优先分支配置 buildOther，缺省回退目标分支本身 */
-  const buildOtherOf = (envValue: string): string => {
-    const cfg = branches.find((b) => b.value === envValue);
-    return (cfg?.buildOther && cfg.buildOther.trim()) || envValue;
-  };
+  /**
+   * 取某项目某目标分支的构建命令（build_other），统一走 resolveBuildOther：
+   * 项目 buildOtherOverrides[env] → 分支配置 buildOther → 分支标识本身。
+   */
+  const buildOtherOf = (project: string, envValue: string): string =>
+    resolveBuildOther(project, envValue, branches, apps);
 
   const excludedCount = batches.filter((b) => b.excluded).length;
 
@@ -305,11 +327,15 @@ export default function QuickBuildPage() {
             value={[]}
             onChange={(vals) => vals.length > 0 && handleManualAdd(vals)}
             filterOption={(inputValue, option) =>
-              String(option?.label ?? '').toLowerCase().includes(inputValue.toLowerCase())
+              String(option?.keywords ?? option?.label ?? '')
+                .toLowerCase()
+                .includes(inputValue.toLowerCase())
             }
             options={apps.map((a: DevopsApp) => ({
               label: a.alias ? `${a.app}（${a.alias}）` : a.app,
               value: a.app,
+              // 搜索关键字：项目名 + 官方别名 + 私有别名（俗称/缩写）
+              keywords: [a.app, a.alias, ...(a.aliases ?? [])].filter(Boolean).join(' '),
             }))}
             style={{ flex: 1, minWidth: 200 }}
           />
@@ -425,7 +451,7 @@ export default function QuickBuildPage() {
                       style={{ fontSize: 12, lineHeight: '20px', display: 'flex', alignItems: 'center', gap: 6 }}
                     >
                       <span style={{ fontWeight: 600 }}>{p}</span>
-                      <span>→ {env}</span>
+                      <span>→ {buildOtherOf(p, env)}</span>
                       {isUnknown(p) && (
                         <Tooltip title="运维平台未找到该项目，请确认名称（仍可尝试构建）">
                           <WarningOutlined style={{ color: '#fa8c16', fontSize: 12 }} />
