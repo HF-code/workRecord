@@ -2,10 +2,13 @@ import { useMemo, useState } from 'react';
 import { Alert, App as AntdApp, Badge, Button, Card, Empty, Space, Switch, Typography, Upload } from 'antd';
 import {
   BarChartOutlined,
+  CloudDownloadOutlined,
+  CloudUploadOutlined,
   ImportOutlined,
   PlusOutlined,
   ToolOutlined,
 } from '@ant-design/icons';
+import dayjs from 'dayjs';
 import type { Requirement, RequirementInput, Track } from '../types';
 import { exportAll, exportArchive, exportLegacyRaw, findOlderThanOneMonth } from '../export';
 import { hasLegacyData, parseImportFile } from '../utils/legacyImport';
@@ -56,6 +59,9 @@ export default function RequirementListPage() {
     removeMany,
     merge,
     migrateLegacy,
+    pushToCloud,
+    pullFromCloud,
+    replaceAll,
   } = useRequirements();
   const devopsApps = useDevopsApps();
   const buildPlan = useBuildPlan();
@@ -530,6 +536,62 @@ export default function RequirementListPage() {
     }
   };
 
+  /**
+   * 上传到云端：把当前需求整份覆盖写入服务端 data/requirements.json。
+   * 本地数据不受影响，只影响云端那份备份。
+   */
+  const handleUploadCloud = () => {
+    if (requirements.length === 0) {
+      message.info('暂无数据可上传');
+      return;
+    }
+    modal.confirm({
+      title: '上传到云端',
+      content: `将把当前 ${requirements.length} 条需求整份上传，覆盖云端已有数据（本地数据不受影响）。`,
+      okText: '上传',
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          const doc = await pushToCloud();
+          message.success(`已上传 ${doc.requirements.length} 条需求到云端`);
+        } catch (e) {
+          message.error(`上传失败：${(e as Error).message}`);
+        }
+      },
+    });
+  };
+
+  /**
+   * 从云端获取：拉取服务端数据并整份覆盖本地。
+   * 覆盖不可恢复，确认框内提示先导出备份。
+   */
+  const handleFetchCloud = async () => {
+    try {
+      const doc = await pullFromCloud();
+      if (doc.requirements.length === 0) {
+        message.info('云端暂无数据（可先用「上传到云端」建立备份）');
+        return;
+      }
+      const when = doc.updatedAt ? dayjs(doc.updatedAt).format('YYYY-MM-DD HH:mm:ss') : '时间未知';
+      modal.confirm({
+        title: '从云端获取数据',
+        content:
+          `云端共 ${doc.requirements.length} 条需求（最后保存于 ${when}` +
+          `${doc.updatedBy ? `，操作人 ${doc.updatedBy}` : ''}）。` +
+          `将用云端数据覆盖当前浏览器的 ${requirements.length} 条数据，覆盖后不可恢复，建议先「导出数据」备份。`,
+        okText: '覆盖本地',
+        cancelText: '取消',
+        okButtonProps: { danger: true },
+        onOk: () => {
+          replaceAll(doc.requirements);
+          message.success(`已从云端恢复 ${doc.requirements.length} 条需求`);
+        },
+      });
+    } catch (e) {
+      message.error(`获取云端数据失败：${(e as Error).message}`);
+    }
+  };
+
   /** 空态（requirements 全空 vs 筛选无匹配） */
   const emptyView = (
     <Empty
@@ -595,6 +657,20 @@ export default function RequirementListPage() {
               一键迁移旧数据
             </Button>
             <Button onClick={handleExportAll}>导出数据</Button>
+            <Button
+              icon={<CloudUploadOutlined />}
+              onClick={handleUploadCloud}
+              data-testid="upload-cloud-button"
+            >
+              上传到云端
+            </Button>
+            <Button
+              icon={<CloudDownloadOutlined />}
+              onClick={handleFetchCloud}
+              data-testid="fetch-cloud-button"
+            >
+              从云端获取
+            </Button>
             <Button onClick={handleExportAndClean}>导出并清理一月前数据</Button>
             <Badge count={activeCount} size="small" offset={[-2, 2]}>
               <Button

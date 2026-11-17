@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Requirement, RequirementInput, Track } from '../types';
 import type { DevopsApp } from '../config/devopsApps';
 import { resolveBuildOther } from '../config/devopsApps';
@@ -7,16 +7,22 @@ import { DEFAULT_BRANCHES } from '../config/branches';
 import type { BuildEnv } from '../build';
 import { trackBuildEnv } from '../config/track';
 import { migrateLegacyList } from '../utils/legacyImport';
+import { fetchCloudRequirements, uploadCloudRequirements, type CloudRequirementDoc } from '../api/cloudSync';
 import {
+  loadAutoSyncCloud,
   loadBranches,
   loadDevopsApps,
   loadDevopsSyncedAt,
   loadRequirements,
   saveBranches,
+  saveCloudSyncedAt,
   saveDevopsApps,
   saveDevopsSyncedAt,
   saveRequirements,
 } from '../storage';
+
+/** 自动同步云端的防抖间隔（毫秒）：连续编辑只在停手后上传一次 */
+const AUTO_SYNC_DEBOUNCE_MS = 1000;
 
 /** 生成 UUID，兼容不支持 crypto.randomUUID 的环境（如 file:// 或非安全上下文） */
 function genId(): string {
@@ -37,10 +43,40 @@ function genId(): string {
  */
 export function useRequirements() {
   const [requirements, setRequirements] = useState<Requirement[]>(() => loadRequirements());
+  /** 首轮 useEffect 只落本地、不上传：避免刚打开页面就用本地空数据覆盖云端 */
+  const firstRenderRef = useRef(true);
+  /** 自动同步防抖定时器句柄 */
+  const syncTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     saveRequirements(requirements);
+    if (firstRenderRef.current) {
+      firstRenderRef.current = false;
+      return;
+    }
+    // 开关关闭时只落本地；手动「上传到云端」不受开关限制
+    if (!loadAutoSyncCloud()) return;
+    if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = window.setTimeout(() => {
+      syncTimerRef.current = null;
+      // 自动同步失败不打扰编辑流程，仅 console 告警，用户可手动重试
+      void uploadCloudRequirements(requirements)
+        .then((doc) => {
+          if (doc.updatedAt) saveCloudSyncedAt(doc.updatedAt);
+        })
+        .catch((err: unknown) => {
+          console.warn('[cloud-sync] 自动同步失败：', (err as Error).message);
+        });
+    }, AUTO_SYNC_DEBOUNCE_MS);
   }, [requirements]);
+
+  // 组件卸载时清掉未执行的定时器，避免对已卸载页面发起请求
+  useEffect(
+    () => () => {
+      if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
+    },
+    [],
+  );
 
   const update = (id: string, patch: Partial<Requirement>) => {
     setRequirements((list) =>
@@ -108,6 +144,21 @@ export function useRequirements() {
     return fresh;
   };
 
+  /** 立即整份上传到云端（手动「上传到云端」入口），返回服务端写入后的文档 */
+  const pushToCloud = async (): Promise<CloudRequirementDoc> => {
+    const doc = await uploadCloudRequirements(requirements);
+    if (doc.updatedAt) saveCloudSyncedAt(doc.updatedAt);
+    return doc;
+  };
+
+  /** 拉取云端数据（不改动本地；是否覆盖由调用方二次确认后执行 replaceAll） */
+  const pullFromCloud = (): Promise<CloudRequirementDoc> => fetchCloudRequirements();
+
+  /** 用给定列表整份替换本地（「从云端获取」覆盖本地时使用） */
+  const replaceAll = (list: Requirement[]) => {
+    setRequirements(list);
+  };
+
   return {
     requirements,
     upsert,
@@ -116,6 +167,9 @@ export function useRequirements() {
     removeMany,
     merge,
     migrateLegacy,
+    pushToCloud,
+    pullFromCloud,
+    replaceAll,
   };
 }
 

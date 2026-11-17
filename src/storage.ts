@@ -118,12 +118,45 @@ export function saveAutoBuildOnFail(on: boolean): void {
   }
 }
 
+/* ---------- 需求数据自动同步云端（开关，默认开启） ---------- */
+const AUTO_SYNC_CLOUD_KEY = 'work-tracker:auto-sync-cloud:v1';
+/** 最近一次成功同步到云端的时间（ISO 字符串） */
+const CLOUD_SYNCED_AT_KEY = 'work-tracker:requirements:cloud-synced-at';
+
+/** 默认开启：需求的增删改在本地落盘后，自动整份上传到服务端（data/requirements.json） */
+export function loadAutoSyncCloud(): boolean {
+  const raw = localStorage.getItem(AUTO_SYNC_CLOUD_KEY);
+  if (raw === null) return true;
+  return raw === '1' || raw === 'true';
+}
+
+export function saveAutoSyncCloud(on: boolean): void {
+  try {
+    localStorage.setItem(AUTO_SYNC_CLOUD_KEY, on ? '1' : '0');
+  } catch {
+    // 静默处理
+  }
+}
+
+/** 最近一次云端同步成功时间（ISO 字符串），从未同步返回 null */
+export function loadCloudSyncedAt(): string | null {
+  return localStorage.getItem(CLOUD_SYNCED_AT_KEY);
+}
+
+export function saveCloudSyncedAt(iso: string): void {
+  try {
+    localStorage.setItem(CLOUD_SYNCED_AT_KEY, iso);
+  } catch {
+    // 静默处理
+  }
+}
+
 /* ---------- 配置整体导出/导入（系统配置页用；不含需求业务数据，需求走首页导入导出） ---------- */
 
 /** 配置导出载荷版本（与需求导出 EXPORT_VERSION=2 区分，防止两个文件互相误导入） */
 export const SETTINGS_BUNDLE_VERSION = 1;
 
-/** 配置整体打包结构：分支配置 / 项目配置 / 同步时间 / 轮询间隔 / 失败自动构建开关 */
+/** 配置整体打包结构：分支配置 / 项目配置 / 同步时间 / 轮询间隔 / 失败自动构建开关 / 自动同步云端开关 */
 export interface SettingsBundle {
   version: typeof SETTINGS_BUNDLE_VERSION;
   exportedAt: string;
@@ -132,6 +165,7 @@ export interface SettingsBundle {
   devopsSyncedAt: string | null;
   buildPollInterval: number;
   autoBuildOnFail: boolean;
+  autoSyncCloud: boolean;
 }
 
 /** 汇总当前全部配置为可导出结构 */
@@ -144,6 +178,7 @@ export function loadSettingsBundle(): SettingsBundle {
     devopsSyncedAt: loadDevopsSyncedAt(),
     buildPollInterval: loadBuildPollInterval(),
     autoBuildOnFail: loadAutoBuildOnFail(),
+    autoSyncCloud: loadAutoSyncCloud(),
   };
 }
 
@@ -210,6 +245,12 @@ export function applySettingsBundle(raw: unknown): void {
   // 失败自动构建开关：布尔才覆盖
   if (typeof bundle.autoBuildOnFail === 'boolean') {
     saveAutoBuildOnFail(bundle.autoBuildOnFail);
+    applied = true;
+  }
+
+  // 自动同步云端开关：布尔才覆盖（老配置包无此字段时保持现状）
+  if (typeof bundle.autoSyncCloud === 'boolean') {
+    saveAutoSyncCloud(bundle.autoSyncCloud);
     applied = true;
   }
 
