@@ -1,5 +1,17 @@
 import { useMemo, useState } from 'react';
-import { Alert, App as AntdApp, Badge, Button, Card, Empty, Space, Switch, Typography, Upload } from 'antd';
+import {
+  Alert,
+  App as AntdApp,
+  Badge,
+  Button,
+  Card,
+  Empty,
+  Space,
+  Switch,
+  Tooltip,
+  Typography,
+  Upload,
+} from 'antd';
 import {
   BarChartOutlined,
   CloudDownloadOutlined,
@@ -13,6 +25,8 @@ import type { Requirement, RequirementInput, Track } from '../types';
 import { exportAll, exportArchive, exportLegacyRaw, findOlderThanOneMonth } from '../export';
 import { hasLegacyData, parseImportFile } from '../utils/legacyImport';
 import { useDevopsApps, useBuildPlan, useRequirements } from '../hooks/useWorkTracker';
+import { useCloudAccount } from '../hooks/useCloudAccount';
+import { isCloudAuthError } from '../api/cloudSync';
 import { ALL_ENVS, TRACK_LABELS, overallStatus, trackEnvOf } from '../config/track';
 import RequirementForm from '../components/RequirementForm';
 import RequirementCardGrid from '../components/RequirementCardGrid';
@@ -35,6 +49,12 @@ import { openManyTabs } from '../utils/openTabs';
 
 /** 单次打开 MR 标签页的确认阈值：超过此数量先二次确认，避免一次开过多标签页 */
 const MR_OPEN_CONFIRM_THRESHOLD = 10;
+
+/**
+ * 云端同步不可用提示：云端数据按「构建用的邮箱」隔离，
+ * 拿不到账号身份（未登录运维平台）时不允许上传/获取。
+ */
+const CLOUD_UNAVAILABLE_HINT = '未识别到账号（构建用的邮箱），云端同步按账号隔离，请先登录运维平台后刷新页面';
 
 const INITIAL_FILTER: FilterValue = {
   project: undefined,
@@ -66,6 +86,9 @@ export default function RequirementListPage() {
   const devopsApps = useDevopsApps();
   const buildPlan = useBuildPlan();
   const { tasks, activeCount } = useBuildTasks();
+  // 云端同步账号（构建用的邮箱）：取不到身份时禁用「上传到云端 / 从云端获取」
+  const cloudAccount = useCloudAccount();
+  const cloudReady = cloudAccount.status === 'ready';
 
   // 常驻右侧构建面板（默认展开）
   const [buildPanelOpen, setBuildPanelOpen] = useState(true);
@@ -537,17 +560,23 @@ export default function RequirementListPage() {
   };
 
   /**
-   * 上传到云端：把当前需求整份覆盖写入服务端 data/requirements.json。
-   * 本地数据不受影响，只影响云端那份备份。
+   * 上传到云端：把当前需求整份覆盖写入**当前账号**（构建用的邮箱）的云端空间。
+   * 本地数据不受影响，也只影响该账号的云端数据，其他账号互不影响。
    */
   const handleUploadCloud = () => {
+    if (!cloudReady) {
+      message.warning(CLOUD_UNAVAILABLE_HINT);
+      return;
+    }
     if (requirements.length === 0) {
       message.info('暂无数据可上传');
       return;
     }
     modal.confirm({
       title: '上传到云端',
-      content: `将把当前 ${requirements.length} 条需求整份上传，覆盖云端已有数据（本地数据不受影响）。`,
+      content:
+        `将把当前 ${requirements.length} 条需求整份上传到账号 ${cloudAccount.email ?? ''} 的云端空间，` +
+        '覆盖该账号已有数据（本地数据不受影响，其他账号的数据不受影响）。',
       okText: '上传',
       cancelText: '取消',
       onOk: async () => {
@@ -555,6 +584,8 @@ export default function RequirementListPage() {
           const doc = await pushToCloud();
           message.success(`已上传 ${doc.requirements.length} 条需求到云端`);
         } catch (e) {
+          // 401：身份在会话中途失效 → 重新识别账号，按钮随之禁用
+          if (isCloudAuthError(e)) cloudAccount.refresh();
           message.error(`上传失败：${(e as Error).message}`);
         }
       },
@@ -562,10 +593,14 @@ export default function RequirementListPage() {
   };
 
   /**
-   * 从云端获取：拉取服务端数据并整份覆盖本地。
+   * 从云端获取：拉取**当前账号**的服务端数据并整份覆盖本地。
    * 覆盖不可恢复，确认框内提示先导出备份。
    */
   const handleFetchCloud = async () => {
+    if (!cloudReady) {
+      message.warning(CLOUD_UNAVAILABLE_HINT);
+      return;
+    }
     try {
       const doc = await pullFromCloud();
       if (doc.requirements.length === 0) {
@@ -576,8 +611,8 @@ export default function RequirementListPage() {
       modal.confirm({
         title: '从云端获取数据',
         content:
-          `云端共 ${doc.requirements.length} 条需求（最后保存于 ${when}` +
-          `${doc.updatedBy ? `，操作人 ${doc.updatedBy}` : ''}）。` +
+          `账号 ${doc.owner ?? cloudAccount.email ?? ''} 的云端共 ${doc.requirements.length} 条需求` +
+          `（最后保存于 ${when}${doc.updatedBy ? `，操作人 ${doc.updatedBy}` : ''}）。` +
           `将用云端数据覆盖当前浏览器的 ${requirements.length} 条数据，覆盖后不可恢复，建议先「导出数据」备份。`,
         okText: '覆盖本地',
         cancelText: '取消',
@@ -588,6 +623,7 @@ export default function RequirementListPage() {
         },
       });
     } catch (e) {
+      if (isCloudAuthError(e)) cloudAccount.refresh();
       message.error(`获取云端数据失败：${(e as Error).message}`);
     }
   };
@@ -619,6 +655,18 @@ export default function RequirementListPage() {
             description="点工具栏的「一键迁移旧数据」即可：它会先自动下载一份原始数据备份，再把旧格式记录就地转换为当前格式。"
             style={{ marginBottom: 16 }}
             data-testid="legacy-data-alert"
+          />
+        ) : null}
+
+        {/* 云端同步提示：数据按「构建用的邮箱」隔离，未识别到账号时禁用相关入口 */}
+        {cloudAccount.status === 'unavailable' ? (
+          <Alert
+            type="warning"
+            showIcon
+            message="云端同步不可用：未识别到账号"
+            description={`${CLOUD_UNAVAILABLE_HINT}${cloudAccount.reason ? `（${cloudAccount.reason}）` : ''}`}
+            style={{ marginBottom: 16 }}
+            data-testid="cloud-account-alert"
           />
         ) : null}
 
@@ -657,20 +705,35 @@ export default function RequirementListPage() {
               一键迁移旧数据
             </Button>
             <Button onClick={handleExportAll}>导出数据</Button>
-            <Button
-              icon={<CloudUploadOutlined />}
-              onClick={handleUploadCloud}
-              data-testid="upload-cloud-button"
-            >
-              上传到云端
-            </Button>
-            <Button
-              icon={<CloudDownloadOutlined />}
-              onClick={handleFetchCloud}
-              data-testid="fetch-cloud-button"
-            >
-              从云端获取
-            </Button>
+            {cloudAccount.email ? (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                云端账号：{cloudAccount.email}
+              </Typography.Text>
+            ) : null}
+            <Tooltip title={cloudReady ? '' : CLOUD_UNAVAILABLE_HINT}>
+              <span>
+                <Button
+                  icon={<CloudUploadOutlined />}
+                  onClick={handleUploadCloud}
+                  disabled={!cloudReady}
+                  data-testid="upload-cloud-button"
+                >
+                  上传到云端
+                </Button>
+              </span>
+            </Tooltip>
+            <Tooltip title={cloudReady ? '' : CLOUD_UNAVAILABLE_HINT}>
+              <span>
+                <Button
+                  icon={<CloudDownloadOutlined />}
+                  onClick={handleFetchCloud}
+                  disabled={!cloudReady}
+                  data-testid="fetch-cloud-button"
+                >
+                  从云端获取
+                </Button>
+              </span>
+            </Tooltip>
             <Button onClick={handleExportAndClean}>导出并清理一月前数据</Button>
             <Badge count={activeCount} size="small" offset={[-2, 2]}>
               <Button

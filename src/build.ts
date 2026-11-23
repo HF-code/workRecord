@@ -247,6 +247,11 @@ export async function fetchCurrentEmail(): Promise<string> {
   return cachedEmail;
 }
 
+/** 清空当前用户 email 缓存（cookie 变化 / 身份失效后强制重新查询） */
+export function resetCurrentEmailCache(): void {
+  cachedEmail = null;
+}
+
 /** 制品查询结果：succeed 0失败 / 1成功 / 2进行中 */
 export interface ArtifactInfo {
   fileUrl: string | null;

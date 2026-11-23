@@ -4,10 +4,15 @@ import type { DevopsApp } from '../config/devopsApps';
 import { resolveBuildOther } from '../config/devopsApps';
 import type { BranchConfig } from '../config/branches';
 import { DEFAULT_BRANCHES } from '../config/branches';
-import type { BuildEnv } from '../build';
+import { fetchCurrentEmail, type BuildEnv } from '../build';
 import { trackBuildEnv } from '../config/track';
 import { migrateLegacyList } from '../utils/legacyImport';
-import { fetchCloudRequirements, uploadCloudRequirements, type CloudRequirementDoc } from '../api/cloudSync';
+import {
+  fetchCloudRequirements,
+  isCloudAuthError,
+  uploadCloudRequirements,
+  type CloudRequirementDoc,
+} from '../api/cloudSync';
 import {
   loadAutoSyncCloud,
   loadBranches,
@@ -47,6 +52,8 @@ export function useRequirements() {
   const firstRenderRef = useRef(true);
   /** 自动同步防抖定时器句柄 */
   const syncTimerRef = useRef<number | null>(null);
+  /** 身份不可用后本次会话停止自动同步，避免每次编辑都发一次必失败的请求 */
+  const cloudBlockedRef = useRef(false);
 
   useEffect(() => {
     saveRequirements(requirements);
@@ -56,17 +63,30 @@ export function useRequirements() {
     }
     // 开关关闭时只落本地；手动「上传到云端」不受开关限制
     if (!loadAutoSyncCloud()) return;
+    // 已确认身份不可用：云端数据按账号隔离，没有账号就不写
+    if (cloudBlockedRef.current) return;
     if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
     syncTimerRef.current = window.setTimeout(() => {
       syncTimerRef.current = null;
       // 自动同步失败不打扰编辑流程，仅 console 告警，用户可手动重试
-      void uploadCloudRequirements(requirements)
-        .then((doc) => {
+      void (async () => {
+        try {
+          // 账号 = 构建用的邮箱；取不到邮箱说明未登录运维平台，直接跳过上传
+          await fetchCurrentEmail();
+        } catch (err) {
+          cloudBlockedRef.current = true;
+          console.warn('[cloud-sync] 未识别到账号，已跳过自动同步：', (err as Error).message);
+          return;
+        }
+        try {
+          const doc = await uploadCloudRequirements(requirements);
           if (doc.updatedAt) saveCloudSyncedAt(doc.updatedAt);
-        })
-        .catch((err: unknown) => {
+        } catch (err) {
+          // 401：身份在会话中途失效（cookie 过期）→ 本次会话不再自动重试
+          if (isCloudAuthError(err)) cloudBlockedRef.current = true;
           console.warn('[cloud-sync] 自动同步失败：', (err as Error).message);
-        });
+        }
+      })();
     }, AUTO_SYNC_DEBOUNCE_MS);
   }, [requirements]);
 
@@ -144,9 +164,11 @@ export function useRequirements() {
     return fresh;
   };
 
-  /** 立即整份上传到云端（手动「上传到云端」入口），返回服务端写入后的文档 */
+  /** 立即整份上传到当前账号的云端（手动「上传到云端」入口），返回服务端写入后的文档 */
   const pushToCloud = async (): Promise<CloudRequirementDoc> => {
     const doc = await uploadCloudRequirements(requirements);
+    // 手动上传成功说明身份可用 → 解除本次会话的自动同步封锁
+    cloudBlockedRef.current = false;
     if (doc.updatedAt) saveCloudSyncedAt(doc.updatedAt);
     return doc;
   };
