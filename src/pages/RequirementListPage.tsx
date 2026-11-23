@@ -705,11 +705,6 @@ export default function RequirementListPage() {
               一键迁移旧数据
             </Button>
             <Button onClick={handleExportAll}>导出数据</Button>
-            {cloudAccount.email ? (
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                云端账号：{cloudAccount.email}
-              </Typography.Text>
-            ) : null}
             <Tooltip title={cloudReady ? '' : CLOUD_UNAVAILABLE_HINT}>
               <span>
                 <Button
