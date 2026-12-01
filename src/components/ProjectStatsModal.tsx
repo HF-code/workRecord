@@ -1,7 +1,9 @@
 import { useMemo } from 'react';
 import { App as AntdApp, Button, Empty, Input, List, Modal, Typography } from 'antd';
 import { CopyOutlined } from '@ant-design/icons';
-import type { Requirement } from '../types';
+import type { Requirement, Track } from '../types';
+import type { BuildEnv } from '../build';
+import { ALL_ENVS, trackEnvOf } from '../config/track';
 import { copyText } from '../utils/clipboard';
 
 interface Props {
@@ -10,21 +12,63 @@ interface Props {
   onClose: () => void;
 }
 
+/**
+ * 单个项目的统计结果：
+ * - `count`：涉及的需求数
+ * - `envs`：相关需求各轨**当前环境**（取卡片环境下拉框的值，不是 items 里的开发分支名），去重
+ */
+interface ProjectStat {
+  project: string;
+  count: number;
+  envs: BuildEnv[];
+}
+
+/** 双轨顺序：微赞在前，星享在后（与环境收集顺序一致） */
+const TRACKS: Track[] = ['weizan', 'star'];
+
+/**
+ * 复制用的一行文本：`应用名【环境】【环境】`
+ * 例：`userlive【pre】【pre-txnj】`（两条轨都已推进时依次拼接，无已开始轨时只输出应用名）
+ */
+function formatStatLine(stat: ProjectStat): string {
+  return `${stat.project}${stat.envs.map((e) => `【${e}】`).join('')}`;
+}
+
 export default function ProjectStatsModal({ open, requirements, onClose }: Props) {
   const { message } = AntdApp.useApp();
 
-  // 各项目的需求数（一条需求涉及多个项目时分别计数，同需求内同项目只计一次）
-  const stats = useMemo(() => {
-    const counts = new Map<string, number>();
+  // 各项目的需求数（一条需求涉及多个项目时分别计数，同需求内同项目只计一次）；
+  // 环境按项目去重收集：来自该需求各轨的「当前环境」（已移除/未开始的轨不参与）
+  const stats = useMemo<ProjectStat[]>(() => {
+    const map = new Map<string, ProjectStat>();
     for (const r of requirements) {
-      for (const p of new Set(r.items.map((it) => it.project))) {
-        counts.set(p, (counts.get(p) ?? 0) + 1);
+      const envs = TRACKS.map((track) => trackEnvOf(r, track)).filter((e): e is BuildEnv => e != null);
+      const counted = new Set<string>();
+      for (const it of r.items) {
+        const project = it.project?.trim();
+        if (!project) continue;
+        let stat = map.get(project);
+        if (!stat) {
+          stat = { project, count: 0, envs: [] };
+          map.set(project, stat);
+        }
+        for (const env of envs) {
+          if (!stat.envs.includes(env)) stat.envs.push(env);
+        }
+        if (!counted.has(project)) {
+          counted.add(project);
+          stat.count += 1;
+        }
       }
     }
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+    // 环境按双轨链路顺序排列（dev→…→master，preb-txnj→…→prod-txnj），不随登记顺序抖动
+    for (const stat of map.values()) {
+      stat.envs.sort((a, b) => ALL_ENVS.indexOf(a) - ALL_ENVS.indexOf(b));
+    }
+    return [...map.values()].sort((a, b) => b.count - a.count);
   }, [requirements]);
 
-  const namesText = stats.map(([p]) => `【${p}】`).join('\n');
+  const namesText = stats.map(formatStatLine).join('\n');
 
   const handleCopy = async () => {
     const ok = await copyText(namesText);
@@ -69,10 +113,10 @@ export default function ProjectStatsModal({ open, requirements, onClose }: Props
         dataSource={stats}
         locale={{ emptyText: <Empty description="当前筛选结果不涉及任何项目" /> }}
         style={{ maxHeight: 300, overflow: 'auto' }}
-        renderItem={([project, count]) => (
+        renderItem={(stat) => (
           <List.Item style={{ padding: '6px 0' }}>
-            <span>{project}</span>
-            <span style={{ marginLeft: 'auto', color: '#999', fontSize: 12 }}>{count} 条</span>
+            <span>{formatStatLine(stat)}</span>
+            <span style={{ marginLeft: 'auto', color: '#999', fontSize: 12 }}>{stat.count} 条</span>
           </List.Item>
         )}
       />

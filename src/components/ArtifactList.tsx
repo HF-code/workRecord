@@ -75,10 +75,13 @@ export default function ArtifactList() {
   if (items.length === 0) return null;
   const successItems = items.filter((t) => t.artifact?.status === 'success' && t.artifact.fileUrl);
 
-  /** 复制全部成功项的制品链接（逐行 `项目 链接`） */
+  /** 复制全部成功项的制品链接（逐行仅链接，不带项目名） */
   const handleCopyAll = async () => {
     if (successItems.length === 0) return;
-    const text = successItems.map((t) => `${t.app} ${t.artifact?.fileUrl}`).join('\n');
+    const text = successItems
+      .map((t) => t.artifact?.fileUrl)
+      .filter((url): url is string => Boolean(url))
+      .join('\n');
     const ok = await copyText(text);
     if (ok) {
       message.success(`已复制 ${successItems.length} 条制品链接`);
