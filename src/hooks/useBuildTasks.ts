@@ -32,6 +32,8 @@ export interface BuildTask {
   detail?: string;
   /** 构建成功后的构建记录页地址 */
   recordUrl?: string;
+  /** 本次构建命令（运维平台 build_other）；制品失败后重新构建沿用同一命令 */
+  buildOther?: string;
   /** 关联的需求 id 列表（卡片构建小灯 / 环境进度自动回写用） */
   reqIds?: string[];
   /** 制品回查状态（phase 到 done 时启动轮询，随任务清理而清理） */
@@ -233,6 +235,7 @@ export function startBuildTask(
     phase: 'queued', // 创建即入队（run() 随即排队获取触发时机）
     retry: 0,
     nextInSec: null,
+    buildOther,
     reqIds,
     updatedAt: Date.now(),
   });

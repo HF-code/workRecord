@@ -4,9 +4,15 @@
  * BatchPanel（批量构建）与 QuickBuildDrawer（快速构建）两处渲染同一份列表（跨刷新保留）。
  * 样式沿用黑白色调小卡（参考 BatchPanel 的 ListCard）。
  */
+import { useState } from 'react';
 import { App as AntdApp, Button, Tag, Tooltip, Typography } from 'antd';
-import { CopyOutlined } from '@ant-design/icons';
-import { useBuildTasks, type ArtifactState, type BuildTask } from '../hooks/useBuildTasks';
+import { CopyOutlined, RedoOutlined } from '@ant-design/icons';
+import {
+  startBuildTask,
+  useBuildTasks,
+  type ArtifactState,
+  type BuildTask,
+} from '../hooks/useBuildTasks';
 import { copyText } from '../utils/clipboard';
 
 /** 制品状态 → 标签文案与颜色 */
@@ -17,11 +23,13 @@ const STATUS_META: Record<ArtifactState['status'], { label: string; color: strin
   timeout: { label: '超时', color: 'warning' },
 };
 
-/** 单行制品（项目 → 环境 + 状态 + 链接/原因 + 复制按钮） */
+/** 单行制品（项目 → 环境 + 状态 + 链接/原因 + 复制按钮；失败行带重新构建） */
 function ArtifactRow({ task }: { task: BuildTask }) {
   const { message } = AntdApp.useApp();
   const artifact = task.artifact!;
   const meta = STATUS_META[artifact.status];
+  /** 重新构建进行中：防止重复点击，按钮显示 loading */
+  const [rebuilding, setRebuilding] = useState(false);
 
   const handleCopy = async () => {
     if (!artifact.fileUrl) return;
@@ -30,6 +38,25 @@ function ArtifactRow({ task }: { task: BuildTask }) {
       message.success(`已复制 ${task.app} 的制品链接`);
     } else {
       message.error('复制失败，请手动选择链接复制');
+    }
+  };
+
+  /**
+   * 重新构建：用原任务的 项目/环境/构建命令/关联需求 再发起一次构建任务。
+   * 新任务进入全局 taskMap（构建任务面板同步可见），并自动启动制品回查。
+   */
+  const handleRebuild = async () => {
+    if (rebuilding) return;
+    setRebuilding(true);
+    try {
+      const r = await startBuildTask(task.reqName, task.app, task.env, task.buildOther, task.reqIds);
+      if (r.ok) {
+        message.success(`已重新触发 ${task.app} 的构建`);
+      } else if (r.detail !== '已取消') {
+        message.error(`重新构建失败：${r.detail}`);
+      }
+    } finally {
+      setRebuilding(false);
     }
   };
 
@@ -61,6 +88,20 @@ function ArtifactRow({ task }: { task: BuildTask }) {
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
           （{artifact.reason}）
         </Typography.Text>
+      ) : null}
+      {/* 构建失败：行尾提供重新构建入口（沿用原项目/环境/构建命令） */}
+      {artifact.status === 'fail' ? (
+        <Tooltip title="重新构建">
+          <Button
+            type="text"
+            size="small"
+            loading={rebuilding}
+            icon={<RedoOutlined />}
+            onClick={() => void handleRebuild()}
+            style={{ marginLeft: 4 }}
+            data-testid="artifact-rebuild-button"
+          />
+        </Tooltip>
       ) : null}
     </div>
   );
