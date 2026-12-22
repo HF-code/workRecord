@@ -24,7 +24,7 @@ export default function GeneralConfigPage() {
   };
 
   return (
-    <Card title="通用配置" style={{ maxWidth: 720 }}>
+    <Card title="通用配置" style={{ maxWidth: 720 }} data-guide="general-config">
       <Space direction="vertical" size="large" style={{ width: '100%' }}>
         <div>
           <Title level={5} style={{ marginTop: 0 }}>

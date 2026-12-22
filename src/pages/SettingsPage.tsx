@@ -81,7 +81,7 @@ export default function SettingsPage() {
         <Typography.Title level={4} style={{ marginTop: 0, marginBottom: 16 }}>
           系统配置
         </Typography.Title>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8 }} data-guide="settings-transfer">
           <Button icon={<DownloadOutlined />} onClick={handleExport} data-testid="settings-export-button">
             导出配置
           </Button>

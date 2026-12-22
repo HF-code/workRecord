@@ -113,6 +113,7 @@ export default function RequirementCard({
 
   return (
     <div
+      data-guide="requirement-card"
       style={{
         display: 'flex',
         flexDirection: 'column',

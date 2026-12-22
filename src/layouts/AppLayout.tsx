@@ -3,9 +3,11 @@ import { BarChartOutlined, SettingOutlined, ThunderboltOutlined, UserOutlined } 
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useBuildNotifications } from '../hooks/useBuildNotifications';
 import { useCloudAccount } from '../hooks/useCloudAccount';
+import OnboardingGuide from '../components/OnboardingGuide';
 
 const { Header, Content } = Layout;
 
+/** 工作记录公共布局，提供业务导航、账号信息及全局新手指引入口。 */
 export default function AppLayout() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -74,6 +76,7 @@ export default function AppLayout() {
             工作记录
           </span>
           <Menu
+            data-guide="header-nav"
             mode="horizontal"
             selectedKeys={[selectedKey]}
             style={{ flex: 1, borderBottom: 'none', fontWeight: 500 }}
@@ -84,6 +87,7 @@ export default function AppLayout() {
               { key: '/settings', icon: <SettingOutlined />, label: '系统配置' },
             ]}
           />
+          <OnboardingGuide />
           {/* 右上角账号：构建用的邮箱（同时是云端数据的隔离账号） */}
           <Tooltip title={accountTip}>
             <span
@@ -98,6 +102,7 @@ export default function AppLayout() {
                 userSelect: 'none',
               }}
               data-testid="header-account"
+              data-guide="header-account"
             >
               <UserOutlined />
               <span

@@ -299,7 +299,7 @@ export default function QuickBuildPage() {
     <Card title="快速批量构建">
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
         {/* 输入区：粘贴项目名，每次录入成一批 */}
-        <div>
+        <div data-guide="quick-build-input">
           <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 6 }}>
             粘贴项目名（支持换行 / 逗号 / 顿号 / 分号 / 空格分隔，自动去除【分支】标记），每次录入形成独立小框，汇总自动去重
           </Typography.Text>
@@ -344,6 +344,7 @@ export default function QuickBuildPage() {
           </Typography.Text>
           <Select
             size="small"
+            data-guide="quick-build-target"
             value={env}
             onChange={setEnv}
             options={branches.map((b: BranchConfig) => ({ label: b.label, value: b.value }))}

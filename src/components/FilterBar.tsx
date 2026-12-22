@@ -25,7 +25,7 @@ export default function FilterBar({ value, onChange, envOptions, dateOptions, ap
   const patch = (p: Partial<FilterValue>) => onChange({ ...value, ...p });
 
   return (
-    <Space size="middle" wrap style={{ marginBottom: 16 }}>
+    <Space size="middle" wrap style={{ marginBottom: 16 }} data-guide="requirement-filters">
       <Select
         allowClear
         showSearch

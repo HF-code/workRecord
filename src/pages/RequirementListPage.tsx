@@ -682,7 +682,7 @@ export default function RequirementListPage() {
           }}
         >
           <Space>
-            <Button type="primary" icon={<PlusOutlined />} onClick={openCreateForm}>
+            <Button type="primary" icon={<PlusOutlined />} onClick={openCreateForm} data-guide="requirement-create">
               登记需求
             </Button>
             <Upload
@@ -704,7 +704,7 @@ export default function RequirementListPage() {
             >
               一键迁移旧数据
             </Button>
-            <Button onClick={handleExportAll}>导出数据</Button>
+            <Button onClick={handleExportAll} data-guide="requirement-export">导出数据</Button>
             <Tooltip title={cloudReady ? '' : CLOUD_UNAVAILABLE_HINT}>
               <span>
                 <Button
@@ -724,6 +724,7 @@ export default function RequirementListPage() {
                   onClick={handleFetchCloud}
                   disabled={!cloudReady}
                   data-testid="fetch-cloud-button"
+                  data-guide="cloud-download"
                 >
                   从云端获取
                 </Button>
@@ -735,6 +736,7 @@ export default function RequirementListPage() {
                 icon={<ToolOutlined />}
                 onClick={() => setBuildPanelOpen((v) => !v)}
                 data-testid="build-tasks-open-button"
+                data-guide="build-tasks"
               >
                 构建任务
               </Button>

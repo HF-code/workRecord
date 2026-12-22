@@ -382,6 +382,7 @@ export default function ProjectConfigPage() {
   return (
     <Card>
       <div
+        data-guide="project-config"
         style={{
           display: 'flex',
           justifyContent: 'flex-end',

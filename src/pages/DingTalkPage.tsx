@@ -98,7 +98,7 @@ export default function DingTalkPage() {
   };
 
   return (
-    <Card title="外接到钉钉" style={{ maxWidth: 720 }}>
+    <Card title="外接到钉钉" style={{ maxWidth: 720 }} data-guide="dingtalk-config">
       <Space direction="vertical" size="middle" style={{ width: '100%' }}>
         <Alert
           type="info"

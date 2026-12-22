@@ -146,7 +146,7 @@ export default function BranchConfigPage() {
   ];
 
   return (
-    <Card>
+    <Card data-guide="branch-config">
       <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 12 }}>
         构建按钮前的分支下拉选项，可在此自定义增删与默认选中项。
         内置环境：{BUILTIN_BUILD_ENVS.join(' / ')}；也可输入自定义分支标识（需运维平台支持）。
