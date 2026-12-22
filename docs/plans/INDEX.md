@@ -23,6 +23,9 @@
 
 | 文档 | 内容 | 状态 |
 |---|---|---|
+| `plans/personal-dev-workbench-mvp-plan.md` | **个人开发工作台 MVP 方案**：独立新项目；覆盖通用任务、AI 开发执行、定时调研、本地知识及与 work-tracker 的职责边界；含页面、模型、接口、里程碑和验收清单 | 📋规划中 |
+| `prototypes/personal-workbench/README.md` | **个人开发工作台交互原型**：今日/任务/项目/自动化/知识五页，支持模拟开发、验收与知识收录；独立预览，不接真实 AI | 🔧可体验 |
+| `plans/work-tracker-mcp-plan.md` | **MCP 接入规划**：把需求台账/双轨状态/构建/制品/MR 链接封装成 stdio MCP Server，供 CodeBuddy 等 Agent 调用；含能力盘点、12 个工具定义、数据源与覆盖冲突对策、四阶段实施清单 | 📋规划中 |
 | `plans/dingtalk-build-bridge-plan.md` | 钉钉桥接完整架构：阶段一无 DB / 阶段二上 DB 做共享源、鉴权设计、通道取舍（微信已放弃） | 📋阶段二待启动 |
 | `devops-delivery-platform-plan.md` | 测试环境自动化交付平台产品方案（多角色、状态机、MR 编排、Phase 1 细节） | 📚未来规划 |
 | `system-plan.md` | 内部交付协作平台系统计划（角色权限、操作留痕、AI 报告链路） | 📚未来规划 |
