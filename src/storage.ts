@@ -151,6 +151,24 @@ export function saveCloudSyncedAt(iso: string): void {
   }
 }
 
+/* ---------- 需求列表是否显示已发布（开关，按本地记忆，默认开启） ---------- */
+const SHOW_PUBLISHED_KEY = 'work-tracker:show-published:v1';
+
+/** 默认开启：不显示已发布时列表过滤掉整体派生状态为「已发布」的需求 */
+export function loadShowPublished(): boolean {
+  const raw = localStorage.getItem(SHOW_PUBLISHED_KEY);
+  if (raw === null) return true;
+  return raw === '1' || raw === 'true';
+}
+
+export function saveShowPublished(on: boolean): void {
+  try {
+    localStorage.setItem(SHOW_PUBLISHED_KEY, on ? '1' : '0');
+  } catch {
+    // 静默处理
+  }
+}
+
 /* ---------- 配置整体导出/导入（系统配置页用；不含需求业务数据，需求走首页导入导出） ---------- */
 
 /** 配置导出载荷版本（与需求导出 EXPORT_VERSION=2 区分，防止两个文件互相误导入） */

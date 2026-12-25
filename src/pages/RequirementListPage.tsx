@@ -46,6 +46,7 @@ import {
   type MrTarget,
 } from '../batch';
 import { openManyTabs } from '../utils/openTabs';
+import { loadShowPublished, saveShowPublished } from '../storage';
 
 /** 单次打开 MR 标签页的确认阈值：超过此数量先二次确认，避免一次开过多标签页 */
 const MR_OPEN_CONFIRM_THRESHOLD = 10;
@@ -92,8 +93,14 @@ export default function RequirementListPage() {
 
   // 常驻右侧构建面板（默认展开）
   const [buildPanelOpen, setBuildPanelOpen] = useState(true);
-  // 是否显示已发布（整体派生状态 = 已发布的需求）；默认开
-  const [showPublished, setShowPublished] = useState(true);
+  // 是否显示已发布（整体派生状态 = 已发布的需求）；默认开，开关状态本地记住
+  const [showPublished, setShowPublished] = useState<boolean>(() => loadShowPublished());
+
+  /** 切换「显示已发布」：立即落 localStorage，刷新后保持 */
+  const handleToggleShowPublished = (on: boolean) => {
+    setShowPublished(on);
+    saveShowPublished(on);
+  };
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Requirement | null>(null);
@@ -768,7 +775,7 @@ export default function RequirementListPage() {
               <Switch
                 size="small"
                 checked={showPublished}
-                onChange={setShowPublished}
+                onChange={handleToggleShowPublished}
                 data-testid="show-published-switch"
               />
             </Space>
